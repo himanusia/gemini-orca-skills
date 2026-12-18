@@ -3,6 +3,7 @@ import fs from "node:fs";
 import net from "node:net";
 import crypto from "node:crypto";
 import path from "node:path";
+import readline from "node:readline";
 
 const DEFAULT_META_PATH = "/Users/mac/Library/Application Support/orca/orca-runtime.json";
 
@@ -99,7 +100,83 @@ export function rpc(method, params, timeoutMs = 30000) {
   });
 }
 
-async function runExec(args) {
+async function getStatus() {
+  const res = await rpc("status.get");
+  return {
+    ok: res.ok,
+    appVersion: res.result?.appVersion,
+    hostPlatform: res.result?.hostPlatform,
+    machineName: res.result?.machineName,
+    liveTabCount: res.result?.liveTabCount,
+    liveLeafCount: res.result?.liveLeafCount
+  };
+}
+
+async function listTerminals() {
+  const res = await rpc("terminal.list", { includeVisualLayouts: false });
+  if (!res.ok) {
+    throw new Error(JSON.stringify(res.error || res));
+  }
+  return (res.result?.terminals || []).map((t) => ({
+    handle: t.handle,
+    title: t.paneTitle || t.title || "(untitled)",
+    worktreePath: t.worktreePath,
+    branch: t.branch || "",
+    connected: t.connected
+  }));
+}
+
+async function execCommand({ command, worktree, timeoutMs = 60000, keepOpen = false }) {
+  if (!command || !String(command).trim()) {
+    throw new Error("Missing shell command for exec.");
+  }
+
+  const runId = crypto.randomBytes(6).toString("hex");
+  const outFile = path.join("/tmp", `orca_exec_${runId}.log`);
+  const doneFile = `${outFile}.done`;
+  const wrapped = `(${command}) > ${outFile} 2>&1; echo $? > ${doneFile}`;
+
+  const createParams = {
+    title: "gemini-orca-exec",
+    command: wrapped,
+    focus: false,
+    ...(worktree ? { worktree } : {})
+  };
+
+  const created = await rpc("terminal.create", createParams);
+  if (!created.ok) {
+    throw new Error(`terminal.create failed: ${JSON.stringify(created.error || created)}`);
+  }
+
+  const handle = created.result?.terminal?.handle;
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    if (fs.existsSync(doneFile)) break;
+    await new Promise((r) => setTimeout(r, 350));
+  }
+
+  const timedOut = !fs.existsSync(doneFile);
+  let exitCode = timedOut ? 124 : 0;
+  if (!timedOut) {
+    exitCode = Number(fs.readFileSync(doneFile, "utf8").trim()) || 0;
+    fs.rmSync(doneFile, { force: true });
+  }
+
+  let output = "";
+  if (fs.existsSync(outFile)) {
+    output = fs.readFileSync(outFile, "utf8");
+    fs.rmSync(outFile, { force: true });
+  }
+
+  if (handle && !keepOpen) {
+    await rpc("terminal.close", { terminal: handle }).catch(() => {});
+  }
+
+  return { exitCode, output, timedOut };
+}
+
+async function runExecCli(args) {
   let worktree;
   let timeoutMs = 60000;
   let keepOpen = false;
@@ -124,53 +201,83 @@ async function runExec(args) {
     process.exit(1);
   }
 
-  const runId = crypto.randomBytes(6).toString("hex");
-  const outFile = path.join("/tmp", `orca_exec_${runId}.log`);
-  const doneFile = `${outFile}.done`;
-  const wrapped = `(${command}) > ${outFile} 2>&1; echo $? > ${doneFile}`;
-
-  const createParams = {
-    title: "gemini-orca-exec",
-    command: wrapped,
-    focus: false,
-    ...(worktree ? { worktree } : {})
-  };
-
-  const created = await rpc("terminal.create", createParams);
-  if (!created.ok) {
-    console.error("terminal.create failed:", JSON.stringify(created.error || created));
-    process.exit(1);
-  }
-
-  const handle = created.result?.terminal?.handle;
-  const deadline = Date.now() + timeoutMs;
-
-  while (Date.now() < deadline) {
-    if (fs.existsSync(doneFile)) break;
-    await new Promise((r) => setTimeout(r, 350));
-  }
-
-  const timedOut = !fs.existsSync(doneFile);
-  let exitCode = timedOut ? 124 : 0;
-  if (!timedOut) {
-    exitCode = Number(fs.readFileSync(doneFile, "utf8").trim()) || 0;
-    fs.rmSync(doneFile, { force: true });
-  }
-
-  if (fs.existsSync(outFile)) {
-    const output = fs.readFileSync(outFile, "utf8");
-    fs.rmSync(outFile, { force: true });
-    process.stdout.write(output);
-  }
-
-  if (handle && !keepOpen) {
-    await rpc("terminal.close", { terminal: handle }).catch(() => {});
-  }
-
+  const { exitCode, output, timedOut } = await execCommand({ command, worktree, timeoutMs, keepOpen });
+  if (output) process.stdout.write(output);
   if (timedOut) {
     console.error(`\nTimed out after ${timeoutMs}ms waiting for command completion.`);
   }
   process.exit(exitCode);
+}
+
+async function runRepl() {
+  const status = await getStatus();
+  if (!status.ok) {
+    process.stdout.write(`${JSON.stringify({ ready: false, error: "Orca status check failed" })}\n`);
+    process.exit(1);
+  }
+  process.stdout.write(`${JSON.stringify({ ready: true, ...status })}\n`);
+
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  let chain = Promise.resolve();
+
+  const handleLine = async (rawLine) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) return;
+
+    let req;
+    try {
+      req = JSON.parse(trimmed);
+    } catch {
+      process.stdout.write(`${JSON.stringify({ ok: false, error: "Invalid JSON input" })}\n`);
+      return;
+    }
+
+    const id = req.id ?? null;
+    try {
+      if (req.op === "quit" || req.op === "exit") {
+        process.stdout.write(`${JSON.stringify({ id, ok: true, bye: true })}\n`);
+        rl.close();
+        process.exit(0);
+      }
+      if (req.op === "status") {
+        const result = await getStatus();
+        process.stdout.write(`${JSON.stringify({ id, ok: result.ok, result })}\n`);
+        return;
+      }
+      if (req.op === "terminals") {
+        const result = await listTerminals();
+        process.stdout.write(`${JSON.stringify({ id, ok: true, result })}\n`);
+        return;
+      }
+      if (req.op === "exec") {
+        const res = await execCommand({
+          command: req.command,
+          worktree: req.worktree,
+          timeoutMs: req.timeoutMs || 60000,
+          keepOpen: Boolean(req.keepOpen)
+        });
+        process.stdout.write(`${JSON.stringify({ id, ok: !res.timedOut && res.exitCode === 0, ...res })}\n`);
+        return;
+      }
+      if (req.op === "call") {
+        if (!req.method) throw new Error("Missing method for call op.");
+        const res = await rpc(req.method, req.params, req.timeoutMs || 30000);
+        process.stdout.write(`${JSON.stringify({ id, ok: Boolean(res.ok), result: res.result, error: res.error })}\n`);
+        return;
+      }
+      process.stdout.write(`${JSON.stringify({ id, ok: false, error: `Unknown op: ${req.op}` })}\n`);
+    } catch (err) {
+      process.stdout.write(`${JSON.stringify({ id, ok: false, error: err?.message || String(err) })}\n`);
+    }
+  };
+
+  rl.on("line", (line) => {
+    chain = chain.then(() => handleLine(line));
+  });
+
+  rl.on("close", () => {
+    chain.finally(() => process.exit(0));
+  });
 }
 
 async function main() {
@@ -181,6 +288,7 @@ async function main() {
       "Usage: orca-rpc.mjs <command> [args]",
       "",
       "Commands:",
+      "  repl                                  Start persistent NDJSON stdin/stdout bridge (1 approval/session)",
       "  status                                Check Orca runtime connectivity",
       "  terminals                             List active Orca terminals",
       "  exec [opts] <shell command>           Run a command in an unsandboxed Orca terminal",
@@ -189,38 +297,25 @@ async function main() {
     process.exit(0);
   }
 
+  if (subcommand === "repl") {
+    await runRepl();
+    return;
+  }
+
   if (subcommand === "status") {
-    const res = await rpc("status.get");
-    console.log(JSON.stringify({
-      ok: res.ok,
-      appVersion: res.result?.appVersion,
-      hostPlatform: res.result?.hostPlatform,
-      machineName: res.result?.machineName,
-      liveTabCount: res.result?.liveTabCount,
-      liveLeafCount: res.result?.liveLeafCount
-    }, null, 2));
-    process.exit(res.ok ? 0 : 1);
+    const status = await getStatus();
+    console.log(JSON.stringify(status, null, 2));
+    process.exit(status.ok ? 0 : 1);
   }
 
   if (subcommand === "terminals") {
-    const res = await rpc("terminal.list", { includeVisualLayouts: false });
-    if (!res.ok) {
-      console.error(JSON.stringify(res.error || res, null, 2));
-      process.exit(1);
-    }
-    const items = (res.result?.terminals || []).map((t) => ({
-      handle: t.handle,
-      title: t.paneTitle || t.title || "(untitled)",
-      worktreePath: t.worktreePath,
-      branch: t.branch || "",
-      connected: t.connected
-    }));
+    const items = await listTerminals();
     console.log(JSON.stringify(items, null, 2));
     process.exit(0);
   }
 
   if (subcommand === "exec") {
-    await runExec(rest);
+    await runExecCli(rest);
     return;
   }
 

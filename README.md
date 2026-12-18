@@ -27,9 +27,29 @@ gemini-orca-skills/
 
 Once imported into your Gemini Skills, you can simply ask Gemini to use Orca in future sessions without pasting setup prompts.
 
-## Direct CLI Usage
+## Persistent REPL Mode (Recommended: 1 Approval per Session)
 
-The bundled zero-dependency Node script (`skills/orca-bridge/scripts/orca-rpc.mjs`) talks directly to Orca's Unix socket:
+macOS Seatbelt requires network access approval whenever a new sandboxed command connects to a Unix socket. To avoid approving every command individually, start `orca-rpc.mjs repl` once in the background and send newline-delimited JSON requests over `stdin`:
+
+```bash
+/opt/homebrew/bin/node skills/orca-bridge/scripts/orca-rpc.mjs repl
+```
+
+On startup it verifies Orca connectivity and prints a readiness JSON line. Send one JSON request per line on `stdin`:
+
+```json
+{"id":"1","op":"status"}
+{"id":"2","op":"terminals"}
+{"id":"3","op":"exec","command":"gh auth status"}
+{"id":"4","op":"call","method":"terminal.list","params":{"includeVisualLayouts":false}}
+{"id":"5","op":"quit"}
+```
+
+Each request produces a single JSON response line on `stdout`.
+
+## One-Shot CLI Usage
+
+For single commands, `skills/orca-bridge/scripts/orca-rpc.mjs` also supports direct subcommands:
 
 ```bash
 # Check Orca runtime connectivity

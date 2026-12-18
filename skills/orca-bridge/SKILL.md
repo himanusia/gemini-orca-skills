@@ -24,26 +24,29 @@ Bridge sandboxed macOS agent sessions to the user's running local Orca (`Orca.ap
 
 1. Verify folder access. Check connected folders and connect `/Users/mac/Library/Application Support/orca` if it is not already connected. Connect `/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/cli` only if you need to inspect undocumented RPC schemas.
 
-2. Verify connectivity with a read-only `status` check using the bundled `scripts/orca-rpc.mjs` script (or an inline Node script if running without the bundled script path). Always invoke `/opt/homebrew/bin/node` with `RequiresNetworkAccess: true`:
+2. Start a persistent REPL session (preferred for multi-step work so the user approves network access only once per session). Launch `scripts/orca-rpc.mjs repl` with `RequiresNetworkAccess: true` and a short `WaitMsBeforeAsync` (such as `500`) so it stays running in the background:
+
+```bash
+/opt/homebrew/bin/node <skill-dir>/scripts/orca-rpc.mjs repl
+```
+
+Wait for the startup readiness JSON line (`{"ready":true,"appVersion":"..."}`) via `command_status`.
+
+3. Send newline-delimited JSON requests over `stdin` (`send_command_input`) to the running REPL process without triggering new approval prompts:
+
+- Check status: `{"id":"1","op":"status"}\n`
+- List terminals: `{"id":"2","op":"terminals"}\n`
+- Run an unsandboxed shell command: `{"id":"3","op":"exec","command":"gh auth status"}\n`
+- Call any Orca RPC method: `{"id":"4","op":"call","method":"terminal.list","params":{"includeVisualLayouts":false}}\n`
+- Shut down cleanly when finished: `{"id":"5","op":"quit"}\n`
+
+Each request returns one JSON line on `stdout`. For `exec`, the script creates a background Orca terminal (`focus: false`), redirects stdout and stderr to a temp file in `/tmp`, waits for completion, returns `exitCode` and `output`, deletes the temp files, and closes the temporary terminal automatically.
+
+4. For a single one-off command where a background REPL is unnecessary, run `status`, `terminals`, `exec`, or `call` directly with `RequiresNetworkAccess: true`:
 
 ```bash
 /opt/homebrew/bin/node <skill-dir>/scripts/orca-rpc.mjs status
-```
-
-Expected output includes `"ok": true` and the running `appVersion`.
-
-3. Run unsandboxed commands through Orca using `exec`:
-
-```bash
 /opt/homebrew/bin/node <skill-dir>/scripts/orca-rpc.mjs exec "<shell command>"
-```
-
-This creates a background Orca terminal (`focus: false`), redirects stdout and stderr to a unique temp file in `/tmp`, waits for completion, captures the exact exit code, deletes the temp files, and closes the temporary terminal automatically.
-
-4. Call specialized Orca RPC methods (such as `terminal.list`, `browser.*`, `computer.*`, or `emulator.*`) using `call`:
-
-```bash
-/opt/homebrew/bin/node <skill-dir>/scripts/orca-rpc.mjs call terminal.list '{"includeVisualLayouts":false}'
 ```
 
 See `references/rpc-methods.md` for verified method names and parameter shapes.
@@ -52,5 +55,6 @@ See `references/rpc-methods.md` for verified method names and parameter shapes.
 
 - Do not run `/usr/local/bin/orca` directly inside the sandbox. The CLI wrapper attempts to exec `/Applications/Orca.app/Contents/MacOS/Orca` (Electron), which fails with `Operation not permitted`.
 - Never print, echo, or log `authToken` or the raw contents of `orca-runtime.json`.
+- Always reuse the running `repl` background process across turns when performing multiple Orca operations so the user is not prompted repeatedly for network approval.
 - Passing `worktree: "path:..."` to `terminal.create` can return `selector_ambiguous` if multiple Orca workspaces share that directory. Omit `worktree` by default so Orca uses the active workspace, and `cd` inside your shell command instead.
 - Prefer passing `command` directly to `terminal.create` (as `orca-rpc.mjs exec` does) rather than calling `terminal.create` followed immediately by `terminal.send`, which can race with `terminal_handle_stale`.
