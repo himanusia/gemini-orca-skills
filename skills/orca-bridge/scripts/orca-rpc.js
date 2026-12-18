@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import fs from "node:fs";
-import net from "node:net";
-import os from "node:os";
-import crypto from "node:crypto";
-import path from "node:path";
-import readline from "node:readline";
+"use strict";
+const fs = require("node:fs");
+const net = require("node:net");
+const os = require("node:os");
+const crypto = require("node:crypto");
+const path = require("node:path");
+const readline = require("node:readline");
 
 function resolveMetaPath() {
   if (process.env.ORCA_RUNTIME_JSON) {
@@ -29,7 +30,7 @@ function loadRuntime(metaPath = resolveMetaPath()) {
   }
   const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
   const unixTransport = (meta.transports || []).find((t) => t.kind === "unix");
-  if (!unixTransport?.endpoint) {
+  if (!unixTransport || !unixTransport.endpoint) {
     throw new Error("No unix transport endpoint found in orca-runtime.json.");
   }
   if (!meta.authToken) {
@@ -42,7 +43,7 @@ function loadRuntime(metaPath = resolveMetaPath()) {
   };
 }
 
-export function rpc(method, params, timeoutMs = 30000) {
+function rpc(method, params, timeoutMs = 30000) {
   const { endpoint, authToken } = loadRuntime();
   return new Promise((resolve, reject) => {
     const sock = net.createConnection(endpoint);
@@ -213,7 +214,7 @@ async function runExecCli(args) {
 
   const command = cmdParts.join(" ").trim();
   if (!command) {
-    console.error("Usage: orca-rpc.mjs exec [--worktree <selector>] [--timeout <ms>] [--keep-open] <shell command>");
+    console.error("Usage: orca-rpc.js exec [--worktree <selector>] [--timeout <ms>] [--keep-open] <shell command>");
     process.exit(1);
   }
 
@@ -301,7 +302,7 @@ async function main() {
 
   if (!subcommand || subcommand === "-h" || subcommand === "--help") {
     console.log([
-      "Usage: orca-rpc.mjs <command> [args]",
+      "Usage: orca-rpc.js <command> [args]",
       "",
       "Commands:",
       "  repl                                  Start persistent NDJSON stdin/stdout bridge (1 approval/session)",
@@ -338,7 +339,7 @@ async function main() {
   if (subcommand === "call") {
     const [method, rawParams] = rest;
     if (!method) {
-      console.error("Usage: orca-rpc.mjs call <method> [jsonParams]");
+      console.error("Usage: orca-rpc.js call <method> [jsonParams]");
       process.exit(1);
     }
     const params = rawParams ? JSON.parse(rawParams) : undefined;

@@ -14,7 +14,7 @@ gemini-orca-skills/
     └── orca-bridge/
         ├── SKILL.md
         ├── scripts/
-        │   └── orca-rpc.mjs
+        │   └── orca-rpc.js
         └── references/
             └── rpc-methods.md
 ```
@@ -26,17 +26,17 @@ gemini-orca-skills/
 3. Tell Gemini:
    > Import and set up the `orca-bridge` skill from `gemini-orca-skills/skills/orca-bridge`.
 
-Once imported into your Gemini Skills, you can simply ask Gemini to use Orca in future sessions without pasting setup prompts.
+Once imported into your Gemini Skills, you can simply ask Gemini to use Orca in future sessions without pasting setup prompts or re-connecting this repository.
 
 ## Persistent REPL Mode (Recommended: 1 Approval per Session)
 
-macOS Seatbelt requires network access approval whenever a new sandboxed command connects to a Unix socket. To avoid approving every command individually, start `orca-rpc.mjs repl` once in the background and send newline-delimited JSON requests over `stdin` (use `/opt/homebrew/bin/node` on Apple Silicon if `node` is not on the sandbox `PATH`):
+macOS Seatbelt requires network access approval whenever a new sandboxed command connects to a Unix socket. To avoid approving every command individually, start `orca-rpc.js repl` once in the background and send newline-delimited JSON requests over `stdin` (use `/opt/homebrew/bin/node` on Apple Silicon if `node` is not on the sandbox `PATH`):
 
 ```bash
-node skills/orca-bridge/scripts/orca-rpc.mjs repl
+node skills/orca-bridge/scripts/orca-rpc.js repl
 ```
 
-On startup it verifies Orca connectivity and prints a readiness JSON line. Send one JSON request per line on `stdin`:
+On startup it verifies Orca connectivity and prints a readiness JSON line. Keep the process running across turns and send one JSON request per line on `stdin`:
 
 ```json
 {"id":"1","op":"status"}
@@ -50,23 +50,23 @@ Each request produces a single JSON response line on `stdout`.
 
 ## One-Shot CLI Usage
 
-For single commands, `skills/orca-bridge/scripts/orca-rpc.mjs` also supports direct subcommands:
+For single commands, `skills/orca-bridge/scripts/orca-rpc.js` also supports direct subcommands:
 
 ```bash
 # Check Orca runtime connectivity
-node skills/orca-bridge/scripts/orca-rpc.mjs status
+node skills/orca-bridge/scripts/orca-rpc.js status
 
 # List active Orca terminals
-node skills/orca-bridge/scripts/orca-rpc.mjs terminals
+node skills/orca-bridge/scripts/orca-rpc.js terminals
 
 # Run a shell command in an unsandboxed Orca terminal and capture output + exit code
-node skills/orca-bridge/scripts/orca-rpc.mjs exec "gh auth status"
+node skills/orca-bridge/scripts/orca-rpc.js exec "gh auth status"
 
 # Call any Orca RPC method directly
-node skills/orca-bridge/scripts/orca-rpc.mjs call terminal.list '{"includeVisualLayouts":false}'
+node skills/orca-bridge/scripts/orca-rpc.js call terminal.list '{"includeVisualLayouts":false}'
 ```
 
-By default, `orca-rpc.mjs` auto-detects `~/Library/Application Support/orca/orca-runtime.json`. Set `ORCA_RUNTIME_JSON` to override the path if needed.
+By default, `orca-rpc.js` auto-detects `~/Library/Application Support/orca/orca-runtime.json`. Set `ORCA_RUNTIME_JSON` to override the path if needed.
 
 ## Security Notes
 
