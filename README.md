@@ -1,0 +1,51 @@
+# gemini-orca-skills
+
+A Gemini Skill repository for bridging sandboxed macOS Gemini sessions to a running local **Orca** (`Orca.app`) desktop runtime over its Unix domain socket RPC.
+
+Because Orca runs natively outside the agent sandbox, this bridge lets Gemini run unsandboxed macOS commands (such as Playwright Chromium, Bun, GitHub CLI, and local builds), manage Orca terminals, and drive Orca's built-in browser and tools.
+
+## Repository Layout
+
+```text
+gemini-orca-skills/
+├── README.md
+└── skills/
+    └── orca-bridge/
+        ├── SKILL.md
+        ├── scripts/
+        │   └── orca-rpc.mjs
+        └── references/
+            └── rpc-methods.md
+```
+
+## Quick Setup in a New Gemini Session
+
+1. Make sure **Orca** is running on your Mac.
+2. Give Gemini access to this folder (`gemini-orca-skills`) and to `/Users/mac/Library/Application Support/orca`.
+3. Tell Gemini:
+   > Import and set up the `orca-bridge` skill from `gemini-orca-skills/skills/orca-bridge`.
+
+Once imported into your Gemini Skills, you can simply ask Gemini to use Orca in future sessions without pasting setup prompts.
+
+## Direct CLI Usage
+
+The bundled zero-dependency Node script (`skills/orca-bridge/scripts/orca-rpc.mjs`) talks directly to Orca's Unix socket:
+
+```bash
+# Check Orca runtime connectivity
+/opt/homebrew/bin/node skills/orca-bridge/scripts/orca-rpc.mjs status
+
+# List active Orca terminals
+/opt/homebrew/bin/node skills/orca-bridge/scripts/orca-rpc.mjs terminals
+
+# Run a shell command in an unsandboxed Orca terminal and capture output + exit code
+/opt/homebrew/bin/node skills/orca-bridge/scripts/orca-rpc.mjs exec "gh auth status"
+
+# Call any Orca RPC method directly
+/opt/homebrew/bin/node skills/orca-bridge/scripts/orca-rpc.mjs call terminal.list '{"includeVisualLayouts":false}'
+```
+
+## Security Notes
+
+- The script reads `authToken` from `/Users/mac/Library/Application Support/orca/orca-runtime.json` in memory only and never prints or logs it.
+- Temporary output files used by `exec` are written to `/tmp` and deleted immediately after reading.
