@@ -8,6 +8,7 @@ Because Orca runs natively outside the agent sandbox, this bridge lets Gemini ru
 
 ```text
 gemini-orca-skills/
+├── LICENSE
 ├── README.md
 └── skills/
     └── orca-bridge/
@@ -21,7 +22,7 @@ gemini-orca-skills/
 ## Quick Setup in a New Gemini Session
 
 1. Make sure **Orca** is running on your Mac.
-2. Give Gemini access to this folder (`gemini-orca-skills`) and to `/Users/mac/Library/Application Support/orca`.
+2. Give Gemini access to this folder (`gemini-orca-skills`) and to `~/Library/Application Support/orca` (`/Users/<your-username>/Library/Application Support/orca`).
 3. Tell Gemini:
    > Import and set up the `orca-bridge` skill from `gemini-orca-skills/skills/orca-bridge`.
 
@@ -29,10 +30,10 @@ Once imported into your Gemini Skills, you can simply ask Gemini to use Orca in 
 
 ## Persistent REPL Mode (Recommended: 1 Approval per Session)
 
-macOS Seatbelt requires network access approval whenever a new sandboxed command connects to a Unix socket. To avoid approving every command individually, start `orca-rpc.mjs repl` once in the background and send newline-delimited JSON requests over `stdin`:
+macOS Seatbelt requires network access approval whenever a new sandboxed command connects to a Unix socket. To avoid approving every command individually, start `orca-rpc.mjs repl` once in the background and send newline-delimited JSON requests over `stdin` (use `/opt/homebrew/bin/node` on Apple Silicon if `node` is not on the sandbox `PATH`):
 
 ```bash
-/opt/homebrew/bin/node skills/orca-bridge/scripts/orca-rpc.mjs repl
+node skills/orca-bridge/scripts/orca-rpc.mjs repl
 ```
 
 On startup it verifies Orca connectivity and prints a readiness JSON line. Send one JSON request per line on `stdin`:
@@ -53,19 +54,21 @@ For single commands, `skills/orca-bridge/scripts/orca-rpc.mjs` also supports dir
 
 ```bash
 # Check Orca runtime connectivity
-/opt/homebrew/bin/node skills/orca-bridge/scripts/orca-rpc.mjs status
+node skills/orca-bridge/scripts/orca-rpc.mjs status
 
 # List active Orca terminals
-/opt/homebrew/bin/node skills/orca-bridge/scripts/orca-rpc.mjs terminals
+node skills/orca-bridge/scripts/orca-rpc.mjs terminals
 
 # Run a shell command in an unsandboxed Orca terminal and capture output + exit code
-/opt/homebrew/bin/node skills/orca-bridge/scripts/orca-rpc.mjs exec "gh auth status"
+node skills/orca-bridge/scripts/orca-rpc.mjs exec "gh auth status"
 
 # Call any Orca RPC method directly
-/opt/homebrew/bin/node skills/orca-bridge/scripts/orca-rpc.mjs call terminal.list '{"includeVisualLayouts":false}'
+node skills/orca-bridge/scripts/orca-rpc.mjs call terminal.list '{"includeVisualLayouts":false}'
 ```
+
+By default, `orca-rpc.mjs` auto-detects `~/Library/Application Support/orca/orca-runtime.json`. Set `ORCA_RUNTIME_JSON` to override the path if needed.
 
 ## Security Notes
 
-- The script reads `authToken` from `/Users/mac/Library/Application Support/orca/orca-runtime.json` in memory only and never prints or logs it.
+- The script reads `authToken` from `orca-runtime.json` in memory only and never prints or logs it.
 - Temporary output files used by `exec` are written to `/tmp` and deleted immediately after reading.

@@ -1,6 +1,6 @@
 # Orca Local RPC Methods Reference
 
-All requests use newline-delimited JSON over the Unix domain socket listed in `/Users/mac/Library/Application Support/orca/orca-runtime.json`:
+All requests use newline-delimited JSON over the Unix domain socket listed in `~/Library/Application Support/orca/orca-runtime.json`:
 
 ```json
 {"id":"<uuid>","authToken":"<token>","method":"<method>","params":{}}

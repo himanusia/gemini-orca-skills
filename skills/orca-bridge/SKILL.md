@@ -17,18 +17,20 @@ Bridge sandboxed macOS agent sessions to the user's running local Orca (`Orca.ap
 ## Prerequisites
 
 - Orca must be running on the user's Mac.
-- The folder `/Users/mac/Library/Application Support/orca` must be connected so Node can read `orca-runtime.json` and connect to the active `o-*.sock` Unix domain socket.
+- The folder `~/Library/Application Support/orca` (`/Users/<username>/Library/Application Support/orca`) must be connected so Node can read `orca-runtime.json` and connect to the active `o-*.sock` Unix domain socket.
 - Local commands that connect to the Unix socket must run with `RequiresNetworkAccess: true`, because macOS Seatbelt blocks `connect()` on Unix sockets (`EPERM`) when network access is disabled.
 
 ## Steps
 
-1. Verify folder access. Check connected folders and connect `/Users/mac/Library/Application Support/orca` if it is not already connected. Connect `/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/cli` only if you need to inspect undocumented RPC schemas.
+1. Verify folder access. Check connected folders and connect `~/Library/Application Support/orca` if it is not already connected. Connect `/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/cli` only if you need to inspect undocumented RPC schemas.
 
-2. Start a persistent REPL session (preferred for multi-step work so the user approves network access only once per session). Launch `scripts/orca-rpc.mjs repl` with `RequiresNetworkAccess: true` and a short `WaitMsBeforeAsync` (such as `500`) so it stays running in the background:
+2. Start a persistent REPL session (preferred for multi-step work so the user approves network access only once per session). Launch `scripts/orca-rpc.mjs repl` with `RequiresNetworkAccess: true` and a short `WaitMsBeforeAsync` (such as `500`) so it stays running in the background (use `/opt/homebrew/bin/node` on Apple Silicon or `/usr/local/bin/node` on Intel if `node` is not on `PATH`):
 
 ```bash
-/opt/homebrew/bin/node <skill-dir>/scripts/orca-rpc.mjs repl
+node <skill-dir>/scripts/orca-rpc.mjs repl
 ```
+
+If `$HOME` in the sandbox differs from the user's macOS home directory and auto-detection cannot find `orca-runtime.json`, set `ORCA_RUNTIME_JSON="/Users/<username>/Library/Application Support/orca/orca-runtime.json"`.
 
 Wait for the startup readiness JSON line (`{"ready":true,"appVersion":"..."}`) via `command_status`.
 
@@ -45,8 +47,8 @@ Each request returns one JSON line on `stdout`. For `exec`, the script creates a
 4. For a single one-off command where a background REPL is unnecessary, run `status`, `terminals`, `exec`, or `call` directly with `RequiresNetworkAccess: true`:
 
 ```bash
-/opt/homebrew/bin/node <skill-dir>/scripts/orca-rpc.mjs status
-/opt/homebrew/bin/node <skill-dir>/scripts/orca-rpc.mjs exec "<shell command>"
+node <skill-dir>/scripts/orca-rpc.mjs status
+node <skill-dir>/scripts/orca-rpc.mjs exec "<shell command>"
 ```
 
 See `references/rpc-methods.md` for verified method names and parameter shapes.

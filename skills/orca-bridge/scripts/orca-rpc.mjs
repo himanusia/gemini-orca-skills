@@ -1,15 +1,31 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import crypto from "node:crypto";
 import path from "node:path";
 import readline from "node:readline";
 
-const DEFAULT_META_PATH = "/Users/mac/Library/Application Support/orca/orca-runtime.json";
+function resolveMetaPath() {
+  if (process.env.ORCA_RUNTIME_JSON) {
+    return process.env.ORCA_RUNTIME_JSON;
+  }
 
-function loadRuntime(metaPath = process.env.ORCA_RUNTIME_JSON || DEFAULT_META_PATH) {
+  const user = process.env.USER || process.env.LOGNAME || os.userInfo().username;
+  const candidates = [
+    path.join(os.homedir(), "Library", "Application Support", "orca", "orca-runtime.json"),
+    ...(user ? [path.join("/Users", user, "Library", "Application Support", "orca", "orca-runtime.json")] : [])
+  ];
+
+  const found = candidates.find((candidate) => fs.existsSync(candidate));
+  return found || candidates[candidates.length - 1];
+}
+
+function loadRuntime(metaPath = resolveMetaPath()) {
   if (!fs.existsSync(metaPath)) {
-    throw new Error(`Orca runtime metadata not found at ${metaPath}. Is Orca running and is the folder connected?`);
+    throw new Error(
+      `Orca runtime metadata not found at ${metaPath}. Is Orca running and is ~/Library/Application Support/orca connected? (You can also set ORCA_RUNTIME_JSON.)`
+    );
   }
   const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
   const unixTransport = (meta.transports || []).find((t) => t.kind === "unix");
@@ -86,7 +102,7 @@ export function rpc(method, params, timeoutMs = 30000) {
 
     sock.on("error", (err) => {
       if (err.code === "EPERM" || err.code === "EACCES") {
-        finish(new Error(`Socket permission error (${err.code}). Ensure RequiresNetworkAccess=true and the Orca Application Support folder is connected.`));
+        finish(new Error(`Socket permission error (${err.code}). Ensure RequiresNetworkAccess=true and ~/Library/Application Support/orca is connected.`));
         return;
       }
       finish(err);
